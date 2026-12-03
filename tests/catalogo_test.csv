@@ -1,0 +1,11 @@
+ID,CODI_EOI,ESTACION,MAGNITUD,CONTAMINANTE,UNIDAD
+0,00000002,,6,CO,mg/m3
+1,08015001,Badalona,1,SO2,ug/m3
+2,08015001,Badalona,3,PS,ug/m3
+3,08015001,Badalona,6,CO,mg/m3
+4,08015001,Badalona,7,NO,ug/m3
+5,08015001,Badalona,8,NO2,ug/m3
+6,08015001,Badalona,14,O3,ug/m3
+7,08015021,Badalona,1,SO2,ug/m3
+8,08015021,Badalona,6,CO,mg/m3
+9,08015021,Badalona,7,NO,ug/m3
