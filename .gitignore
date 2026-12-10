@@ -1,0 +1,8 @@
+*.o
+secuencial
+paralelo
+prodcons
+*_tsan
+*_asan
+*.dSYM/
+.DS_Store

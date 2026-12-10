@@ -40,7 +40,12 @@ int lector_init(lector *lec, FILE *f, const char *ruta)
  * Devuelve:
  *   > 0 -> número de líneas leídas.
  *     0 -> fin del fichero.
- *    -1 -> error de lectura o de sincronización.
+ *    -1 -> error de lectura (el detalle se pide con lector_mensaje_error).
+ *
+ * Si el error aparece cuando ya hay líneas leídas en el bloque, se
+ * devuelven esas líneas (para que se validen: pueden tener un error en una
+ * línea anterior, y esa es la que hay que contar) y el error se devuelve en
+ * la siguiente llamada.
  *
  * El mutex se utiliza únicamente durante la lectura.
  * El análisis de las líneas se hará posteriormente, fuera del mutex.
@@ -55,14 +60,8 @@ int leer_bloque(lector *lec, bloque *b)
         return -1;
     }
 
-    /* Reiniciamos el número de elementos del bloque. */
     b->nelems = 0;
 
-    /*
-     * Entramos en la sección crítica.
-     *
-     * Solo un hilo puede leer del fichero en cada momento.
-     */
     if (pthread_mutex_lock(&lec->mutex_lectura) != 0) {
         return -1;
     }
@@ -73,54 +72,64 @@ int leer_bloque(lector *lec, bloque *b)
         return -1;
     }
 
-    /*
-     * Leemos como máximo b->capacidad líneas.
-     *
-     * csv_leer_linea() utiliza internamente la lectura del fichero
-     * y permite detectar errores como líneas demasiado largas.
-     */
     for (i = 0; i < b->capacidad; i++) {
 
         resultado = csv_leer_linea(lec->f, b->lineas[i]);
 
-        /* Si se llega al final del fichero, dejamos de leer. */
         if (resultado == 0) {
             if (ferror(lec->f)) {
-                lec->error = 1;
+                lec->error = LECTOR_ERR_IO;
                 lec->error_linea = lec->siguiente_linea;
-                pthread_mutex_unlock(&lec->mutex_lectura);
-                return -1;
             }
             break;
         }
 
-        /*
-         * Si se produce un error de lectura, lo registramos
-         * para que los demás hilos no sigan leyendo.
-         */
         if (resultado < 0) {
-            lec->error = 1;
+            lec->error = LECTOR_ERR_LARGA;
             lec->error_linea = lec->siguiente_linea;
-            pthread_mutex_unlock(&lec->mutex_lectura);
-            return -1;
+            break;
         }
 
-        /* Guardamos el número de línea correspondiente. */
         b->numeros_linea[i] = lec->siguiente_linea;
-
         lec->siguiente_linea++;
         nelems++;
     }
 
-    /* Guardamos cuántas líneas contiene realmente el bloque. */
     b->nelems = nelems;
 
-    /* Salimos de la sección crítica. */
+    if (nelems == 0 && lec->error) {
+        pthread_mutex_unlock(&lec->mutex_lectura);
+        return -1;
+    }
+
     if (pthread_mutex_unlock(&lec->mutex_lectura) != 0) {
         return -1;
     }
 
     return nelems;
+}
+
+/*
+ * Escribe en buf el mensaje del error de lectura y devuelve su línea.
+ * Es el mismo texto que da la versión secuencial.
+ */
+long lector_mensaje_error(lector *lec, char *buf, size_t n)
+{
+    long linea;
+    int tipo;
+
+    pthread_mutex_lock(&lec->mutex_lectura);
+    tipo = lec->error;
+    linea = lec->error_linea;
+    pthread_mutex_unlock(&lec->mutex_lectura);
+
+    if (tipo == LECTOR_ERR_LARGA)
+        snprintf(buf, n, "%s: línea %ld: línea demasiado larga (más de %d bytes)",
+                 lec->ruta, linea, LINE_MAX_LEN - 1);
+    else
+        snprintf(buf, n, "%s: línea %ld: error de lectura del fichero",
+                 lec->ruta, linea);
+    return linea;
 }
 
 /*
